@@ -22,15 +22,12 @@ src/
 ├── agent_spawner.py       # Creates appropriate agents
 ├── orchestrator.py        # Runs negotiation rounds
 ├── solver.py              # Generates final recommendations
-├── demo.py                # Runs the pipeline with live progress events
 └── agents/
     ├── base_agent.py      # Base agent class
     ├── cost_agent.py      # Optimizes for cost
     ├── security_agent.py  # Optimizes for security
     └── performance_agent.py # Optimizes for performance
 ```
-
-`web_app.py` serves the local browser demo; `web/index.html` contains its interface.
 
 ## Installation
 
@@ -47,27 +44,6 @@ cp .env.example .env
 ```
 
 ## Usage
-
-### Live Browser Demo
-
-Start the local demo server with Python 3.10 or newer:
-
-```bash
-python web_app.py
-```
-
-Open [http://127.0.0.1:8000](http://127.0.0.1:8000). The page streams prompt analysis, dynamically spawned agents, each proposal/challenge/compromise round, and the final constraint-checked ranking. Use **Load cloud example** for the slide scenario. No API key or additional packages are needed.
-
-The demo expects comparable options in the prompt, for example:
-
-```text
-AWS ($800/mo, security 7/10, performance 9/10)
-Azure ($750/mo, security 8/10, performance 7/10)
-GCP ($900/mo, security 9/10, performance 8/10)
-Hard constraints: security >= 8 and cost < $1,000/month
-```
-
-It uses the deterministic evaluation engine so the live presentation is reproducible and visibly runs the actual project pipeline. The UI does not take actions on external systems.
 
 ### Basic Usage
 
@@ -129,13 +105,6 @@ The eval gate uses these criteria (from `manifest.json`):
 - **critical**: ["constraint-enforcement"] (categories that cannot regress)
 
 ## Development
-
-Run the focused demo tests and the existing evaluation set:
-
-```bash
-python -m unittest discover -s tests -v
-python eval_gate.py --eval
-```
 
 ### Project Structure
 

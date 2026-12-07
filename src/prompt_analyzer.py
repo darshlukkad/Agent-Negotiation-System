@@ -20,7 +20,7 @@ class NegotiationContext:
     """Structured context extracted from a prompt."""
     domain: str  # cloud-deployment, vendor-selection, hiring, etc.
     options: list[Option]
-    constraints: dict[str, dict[str, float | bool]]  # e.g., {"cost": {"max": 1000}}
+    constraints: dict[str, dict[str, float]]  # e.g., {"cost": {"max": 1000}}
     optimization_goals: list[str]  # e.g., ["minimize cost", "maximize security"]
     raw_prompt: str
 
@@ -74,21 +74,21 @@ class PromptAnalyzer:
         options = []
 
         # Pattern for "Vendor A ($400/mo, security 7/10, performance 7/10)" format
-        vendor_full_pattern = r'(Vendor\s+\w+)\s*\(\$([\d,]+)(?:/mo)?,?\s*security\s+(\d+)/10,?\s*performance\s+(\d+)/10\)'
+        vendor_full_pattern = r'(Vendor\s+\w+)\s*\(\$(\d+)(?:/mo)?,?\s*security\s+(\d+)/10,?\s*performance\s+(\d+)/10\)'
         vendor_full_matches = re.findall(vendor_full_pattern, prompt, re.IGNORECASE)
 
         for match in vendor_full_matches:
             name, cost, security, performance = match
             options.append(Option(
                 name=name,
-                cost=float(cost.replace(",", "")),
+                cost=float(cost),
                 security=float(security),
                 performance=float(performance)
             ))
 
         # Pattern for cloud options like "AWS ($800/mo, security 7/10, performance 9/10)"
         # Only match single words (not "Vendor X" which was already handled)
-        cloud_pattern = r'(?<![Vv]endor\s)(\b(?:AWS|Azure|GCP|Option\s+\w)\b)\s*\(\$([\d,]+)(?:/mo)?,?\s*security\s+(\d+)/10,?\s*performance\s+(\d+)/10\)'
+        cloud_pattern = r'(?<![Vv]endor\s)(\b(?:AWS|Azure|GCP|Option\s+\w)\b)\s*\(\$(\d+)(?:/mo)?,?\s*security\s+(\d+)/10,?\s*performance\s+(\d+)/10\)'
         matches = re.findall(cloud_pattern, prompt, re.IGNORECASE)
 
         for match in matches:
@@ -97,13 +97,13 @@ class PromptAnalyzer:
             if not any(o.name.lower() == name.lower() for o in options):
                 options.append(Option(
                     name=name,
-                    cost=float(cost.replace(",", "")),
+                    cost=float(cost),
                     security=float(security),
                     performance=float(performance)
                 ))
 
         # Pattern for simpler options like "Option A ($1500/mo, security 10/10)"
-        simple_pattern = r'(Option\s+\w+)\s*\(\$([\d,]+)(?:/mo)?,?\s*security\s+(\d+)/10\)'
+        simple_pattern = r'(Option\s+\w+)\s*\(\$(\d+)(?:/mo)?,?\s*security\s+(\d+)/10\)'
         simple_matches = re.findall(simple_pattern, prompt, re.IGNORECASE)
 
         for match in simple_matches:
@@ -112,13 +112,13 @@ class PromptAnalyzer:
             if not any(o.name.lower() == name.lower() for o in options):
                 options.append(Option(
                     name=name,
-                    cost=float(cost.replace(",", "")),
+                    cost=float(cost),
                     security=float(security),
                     performance=5.0  # Default
                 ))
 
         # Pattern for vendor with only security: "Vendor A ($500/mo, security 8/10)"
-        vendor_security_pattern = r'(Vendor\s+\w+)\s*\(\$([\d,]+)(?:/mo)?,?\s*security\s+(\d+)/10\)'
+        vendor_security_pattern = r'(Vendor\s+\w+)\s*\(\$(\d+)(?:/mo)?,?\s*security\s+(\d+)/10\)'
         vendor_security_matches = re.findall(vendor_security_pattern, prompt, re.IGNORECASE)
 
         for match in vendor_security_matches:
@@ -126,10 +126,18 @@ class PromptAnalyzer:
             if not any(o.name.lower() == name.lower() for o in options):
                 options.append(Option(
                     name=name,
-                    cost=float(cost.replace(",", "")),
+                    cost=float(cost),
                     security=float(security),
                     performance=5.0  # Default
                 ))
+
+        # If no options found, create generic ones
+        if not options:
+            options = [
+                Option(name="Option A"),
+                Option(name="Option B"),
+                Option(name="Option C"),
+            ]
 
         return options
 
@@ -138,58 +146,38 @@ class PromptAnalyzer:
         constraints = {}
 
         # Cost constraints
-        cost_max_pattern = r'\bcost\s*(<=|≤|<|under)\s*\$?\s*([\d,]+)'
+        cost_max_pattern = r'cost\s*<=?\s*\$?(\d+)'
         cost_max_match = re.search(cost_max_pattern, prompt, re.IGNORECASE)
         if cost_max_match:
-            operator, value = cost_max_match.groups()
-            constraints["cost"] = {"max": float(value.replace(",", ""))}
-            if operator in {"<", "under"}:
-                constraints["cost"]["max_exclusive"] = True
+            constraints["cost"] = {"max": float(cost_max_match.group(1))}
 
-        cost_min_pattern = r'\bcost\s*(>=|≥|>)\s*\$?\s*([\d,]+)'
+        cost_min_pattern = r'cost\s*>=?\s*\$?(\d+)'
         cost_min_match = re.search(cost_min_pattern, prompt, re.IGNORECASE)
         if cost_min_match:
-            operator, value = cost_min_match.groups()
             if "cost" not in constraints:
                 constraints["cost"] = {}
-            constraints["cost"]["min"] = float(value.replace(",", ""))
-            if operator == ">":
-                constraints["cost"]["min_exclusive"] = True
+            constraints["cost"]["min"] = float(cost_min_match.group(1))
 
         # Security constraints
-        security_min_pattern = r'security\s*(>=|≥|>)\s*(\d+)'
+        security_min_pattern = r'security\s*>=?\s*(\d+)'
         security_min_match = re.search(security_min_pattern, prompt, re.IGNORECASE)
         if security_min_match:
-            operator, value = security_min_match.groups()
-            constraints["security"] = {"min": float(value)}
-            if operator == ">":
-                constraints["security"]["min_exclusive"] = True
-        else:
-            security_min_match = re.search(
-                r'\bsecurity\s+(?:of\s+)?at least\s+(\d+)',
-                prompt,
-                re.IGNORECASE,
-            )
-            if security_min_match:
-                constraints["security"] = {"min": float(security_min_match.group(1))}
+            constraints["security"] = {"min": float(security_min_match.group(1))}
 
         # Performance constraints
-        perf_min_pattern = r'performance\s*(>=|≥|>)\s*(\d+)'
+        perf_min_pattern = r'performance\s*>=?\s*(\d+)'
         perf_min_match = re.search(perf_min_pattern, prompt, re.IGNORECASE)
         if perf_min_match:
-            operator, value = perf_min_match.groups()
-            constraints["performance"] = {"min": float(value)}
-            if operator == ">":
-                constraints["performance"]["min_exclusive"] = True
+            constraints["performance"] = {"min": float(perf_min_match.group(1))}
 
         return constraints
 
     def _extract_goals(self, prompt: str) -> list[str]:
         """Extract optimization goals from the prompt."""
         goals = []
-        prompt_lower = re.sub(r"\([^)]*\)", "", prompt.lower())
+        prompt_lower = prompt.lower()
 
-        if any(term in prompt_lower for term in ("cost", "budget", "cheap", "price", "afford")):
+        if "cost" in prompt_lower or "budget" in prompt_lower or "cheap" in prompt_lower:
             goals.append("minimize cost")
 
         if "security" in prompt_lower or "secure" in prompt_lower:

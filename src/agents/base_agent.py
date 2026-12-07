@@ -174,11 +174,7 @@ class BaseAgent(ABC):
         if isinstance(constraint, dict):
             if 'min' in constraint and value < constraint['min']:
                 return False
-            if 'min_exclusive' in constraint and value <= constraint['min']:
-                return False
             if 'max' in constraint and value > constraint['max']:
-                return False
-            if 'max_exclusive' in constraint and value >= constraint['max']:
                 return False
 
         return True

@@ -1,7 +1,7 @@
 """Orchestrator - runs negotiation rounds between agents."""
 
 from dataclasses import dataclass, field
-from typing import Any, Callable
+from typing import Any
 from .agents.base_agent import BaseAgent, Proposal, Challenge
 
 
@@ -42,8 +42,7 @@ class Orchestrator:
     def run_negotiation(
         self,
         agents: list[BaseAgent],
-        options: list[dict[str, Any]],
-        on_progress: Callable[[dict[str, Any]], None] | None = None,
+        options: list[dict[str, Any]]
     ) -> NegotiationResult:
         """
         Run the full negotiation process.
@@ -63,7 +62,7 @@ class Orchestrator:
             agent.evaluate_all(options)
 
         for round_num in range(1, self.max_rounds + 1):
-            round_result = self._run_round(agents, round_num, on_progress)
+            round_result = self._run_round(agents, round_num)
             self.rounds.append(round_result)
 
             if round_result.consensus_reached:
@@ -91,79 +90,24 @@ class Orchestrator:
             constraint_violations=constraint_violations
         )
 
-    def _run_round(
-        self,
-        agents: list[BaseAgent],
-        round_num: int,
-        on_progress: Callable[[dict[str, Any]], None] | None = None,
-    ) -> NegotiationRound:
+    def _run_round(self, agents: list[BaseAgent], round_num: int) -> NegotiationRound:
         """Run a single negotiation round."""
-        if on_progress:
-            on_progress({"type": "round_started", "round": round_num})
-
         # Phase 1: Proposals
         proposals = [agent.propose() for agent in agents]
-        if on_progress:
-            on_progress({
-                "type": "proposals",
-                "round": round_num,
-                "items": [
-                    {
-                        "agent": proposal.agent_type,
-                        "option": proposal.preferred_option,
-                        "score": proposal.score,
-                        "reasoning": proposal.reasoning,
-                    }
-                    for proposal in proposals
-                ],
-            })
 
         # Phase 2: Challenges
         all_challenges = []
         for agent in agents:
             challenges = agent.challenge(proposals)
             all_challenges.extend(challenges)
-        if on_progress:
-            on_progress({
-                "type": "challenges",
-                "round": round_num,
-                "items": [
-                    {
-                        "challenger": challenge.challenger,
-                        "target": challenge.target_proposal,
-                        "critique": challenge.critique,
-                    }
-                    for challenge in all_challenges
-                ],
-            })
 
         # Phase 3: Compromise
         for agent in agents:
             relevant_challenges = [c for c in all_challenges if c.target_proposal == agent.agent_type]
             agent.compromise(relevant_challenges)
-        if on_progress:
-            on_progress({
-                "type": "compromise",
-                "round": round_num,
-                "items": [
-                    {
-                        "agent": agent.agent_type,
-                        "option": proposal.preferred_option,
-                        "score": proposal.score,
-                    }
-                    for agent in agents
-                    for proposal in [agent.propose()]
-                ],
-            })
 
         # Check for consensus
         consensus = self._check_consensus(proposals)
-        if on_progress:
-            on_progress({
-                "type": "consensus",
-                "round": round_num,
-                "reached": consensus,
-            })
 
         return NegotiationRound(
             round_number=round_num,
