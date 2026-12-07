@@ -143,7 +143,7 @@ class PromptAnalyzer:
         if cost_max_match:
             operator, value = cost_max_match.groups()
             constraints["cost"] = {"max": float(value.replace(",", ""))}
-            if operator in {"<", "under"}:
+            if operator.lower() in {"<", "under"}:
                 constraints["cost"]["max_exclusive"] = True
 
         cost_min_pattern = r'\bcost\s*(>=|≥|>)\s*\$?\s*([\d,]+)'
@@ -187,7 +187,11 @@ class PromptAnalyzer:
     def _extract_goals(self, prompt: str) -> list[str]:
         """Extract optimization goals from the prompt."""
         goals = []
-        prompt_lower = re.sub(r"\([^)]*\)", "", prompt.lower())
+        option_metrics = (
+            r"\(\s*\$[\d,]+(?:/mo)?\s*,?\s*security\s+\d+/10"
+            r"(?:\s*,?\s*performance\s+\d+/10)?\s*\)"
+        )
+        prompt_lower = re.sub(option_metrics, "", prompt.lower(), flags=re.IGNORECASE)
 
         if any(term in prompt_lower for term in ("cost", "budget", "cheap", "price", "afford")):
             goals.append("minimize cost")
