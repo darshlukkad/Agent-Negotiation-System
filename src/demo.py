@@ -87,7 +87,7 @@ def run_demo(
             "cost": source.cost,
             "security": source.security,
             "performance": source.performance,
-            "score": round(result.get("aggregate_score", 0), 1),
+            "score": result.get("aggregate_score", 0),
             "meets_constraints": result.get("meets_constraints", True),
             "scores": result.get("scores", {}),
         })
