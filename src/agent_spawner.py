@@ -38,7 +38,17 @@ class AgentSpawner:
         Returns:
             List of configured agents
         """
-        agent_types = DOMAIN_AGENT_MAP.get(context.domain, DOMAIN_AGENT_MAP["general"])
+        available_agents = DOMAIN_AGENT_MAP.get(context.domain, DOMAIN_AGENT_MAP["general"])
+        requested_agents = {
+            goal.split()[1]
+            for goal in context.optimization_goals
+            if goal.startswith(("minimize ", "maximize "))
+        }
+        agent_types = (
+            [agent_type for agent_type in available_agents if agent_type in requested_agents]
+            if requested_agents
+            else available_agents
+        )
 
         self.agents = []
         for agent_type in agent_types:

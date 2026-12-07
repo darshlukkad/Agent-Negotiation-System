@@ -42,6 +42,12 @@ def _answer_deterministic(question: str, seed: int = 0) -> str:
     # Step 1: Analyze the prompt
     analyzer = PromptAnalyzer()
     context = analyzer.analyze(question)
+    if not context.options:
+        return (
+            "Unable to evaluate this prompt: no comparable options were found. "
+            "List options with costs and ratings, for example "
+            "'AWS ($800/mo, security 8/10, performance 9/10)'."
+        )
 
     # Step 2: Spawn appropriate agents
     spawner = AgentSpawner()
