@@ -35,9 +35,6 @@ class Solver:
         Returns:
             Solution with recommendation and explanation
         """
-        # Check for constraint violations
-        has_violations = len(negotiation_result.constraint_violations) > 0
-
         # Build option evaluations summary
         all_options = self._aggregate_evaluations(negotiation_result)
 
@@ -65,8 +62,11 @@ class Solver:
         # Build negotiation summary
         summary = self._build_summary(negotiation_result)
 
-        constraint_status = "All constraints satisfied" if not has_violations else \
-            f"Constraint violations detected: {', '.join(negotiation_result.constraint_violations)}"
+        constraint_status = (
+            "All constraints satisfied"
+            if best_option["meets_constraints"]
+            else "CONSTRAINT VIOLATION: Recommended option does not satisfy all constraints"
+        )
 
         return Solution(
             recommendation=best_option["name"],
@@ -120,10 +120,7 @@ class Solver:
         # Factor in number of rounds (faster consensus = higher confidence)
         round_factor = 1.0 - (result.total_rounds - 1) * 0.1
 
-        # Factor in constraint violations
-        violation_penalty = 0.2 if result.constraint_violations else 0
-
-        confidence = (agreement_ratio * 0.6 + round_factor * 0.4) - violation_penalty
+        confidence = agreement_ratio * 0.6 + round_factor * 0.4
         return max(0.0, min(1.0, confidence))
 
     def _build_explanation(
