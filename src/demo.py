@@ -1,11 +1,10 @@
-"""Runs the negotiation pipeline while reporting each live step."""
+"""Runs the AI negotiation pipeline while reporting each live step."""
 
 from typing import Any, Callable
 
 from .agent_spawner import AgentSpawner
-from .orchestrator import Orchestrator
+from .ai_negotiator import AINegotiator
 from .prompt_analyzer import PromptAnalyzer
-from .solver import Solver
 
 
 AGENT_DETAILS = {
@@ -18,8 +17,9 @@ AGENT_DETAILS = {
 def run_demo(
     prompt: str,
     on_progress: Callable[[dict[str, Any]], None],
+    negotiator: AINegotiator | None = None,
 ) -> dict[str, Any]:
-    """Run a deterministic negotiation and emit serializable progress events."""
+    """Run role-based AI negotiations and emit serializable progress events."""
     context = PromptAnalyzer().analyze(prompt)
     if not context.options:
         raise ValueError(
@@ -69,38 +69,25 @@ def run_demo(
         }
         for option in context.options
     ]
-    negotiation = Orchestrator(max_rounds=3).run_negotiation(
-        agents,
-        options,
+    result = (negotiator or AINegotiator()).negotiate(
+        prompt=prompt,
+        context=context,
+        agents=agents,
+        options=options,
         on_progress=on_progress,
     )
-    solution = Solver().solve(context, negotiation)
-    evaluated = {
-        option.name: option
-        for option in context.options
-    }
-    ranking = []
-    for result in solution.all_options_evaluated:
-        source = evaluated[result["name"]]
-        ranking.append({
-            "name": result["name"],
-            "cost": source.cost,
-            "security": source.security,
-            "performance": source.performance,
-            "score": result.get("aggregate_score", 0),
-            "meets_constraints": result.get("meets_constraints", True),
-            "scores": result.get("scores", {}),
-        })
-    ranking.sort(key=lambda item: (item["meets_constraints"], item["score"]), reverse=True)
-
     final = {
         "type": "complete",
-        "recommendation": solution.recommendation,
-        "confidence": solution.confidence,
-        "constraint_status": solution.constraint_status,
-        "summary": solution.negotiation_summary,
-        "ranking": ranking,
-        "rounds": negotiation.total_rounds,
+        "recommendation": result["recommendation"],
+        "confidence": result["agreement"],
+        "constraint_status": (
+            "All hard constraints satisfied"
+            if result["recommendation"] != "No valid option"
+            else "CONSTRAINT VIOLATION: No options meet all hard constraints"
+        ),
+        "summary": result["summary"],
+        "ranking": result["ranking"],
+        "rounds": result["rounds"],
         "agents": len(agents),
     }
     on_progress(final)

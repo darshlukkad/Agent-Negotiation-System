@@ -107,7 +107,7 @@
   <main class="shell">
     <header>
       <div class="brand"><div class="mark">⟡</div><span>Agent Negotiation System</span></div>
-      <div class="live-pill"><span class="dot"></span> Local demo · live process</div>
+      <div class="live-pill"><span class="dot"></span> Live demo</div>
     </header>
 
     <section class="hero">
@@ -116,7 +116,7 @@
         <h1>Better decisions,<br>negotiated together.</h1>
         <p>Give the system a decision and its guardrails. Purpose-built agents compare the options, challenge one another, and find the strongest valid answer.</p>
       </div>
-      <div class="mode"><strong>Deterministic engine</strong>Real negotiation logic · no API key required</div>
+      <div class="mode"><strong id="mode-title">AI agent negotiation</strong><span id="mode-detail">Checking local AI setup…</span></div>
     </section>
 
     <section class="workspace">
@@ -154,11 +154,11 @@
           <div class="result-main">
             <div class="recommendation">
               <div><small>Recommended option</small><strong id="recommendation">—</strong></div>
-              <div class="confidence"><b id="confidence">—</b>consensus confidence</div>
+              <div class="confidence"><b id="confidence">—</b>agent agreement</div>
             </div>
             <div class="constraint" id="constraint"></div>
             <div class="ranking" id="ranking"></div>
-            <p class="footer-note">Scores combine each spawned agent’s perspective. Options that fail a hard constraint are never recommended.</p>
+            <p class="footer-note">AI agents debate the options and explain their trade-offs. Hard constraints are checked locally and cannot be overruled. Prompt and option data are sent to Groq Cloud for negotiation.</p>
           </div>
         </article>
       </div>
@@ -177,6 +177,27 @@ Hard constraints: security >= 8/10 and cost < $1,000/month.`;
     const result = document.getElementById("result");
     const agentNodes = [...document.querySelectorAll(".agent")];
     let activeRound = null;
+
+    async function updateEngineStatus() {
+      const title = document.getElementById("mode-title");
+      const detail = document.getElementById("mode-detail");
+      try {
+        const response = await fetch("/api/health");
+        const status = await response.json();
+        if (status.configured) {
+          title.textContent = "AI agent negotiation";
+          detail.textContent = `Groq Cloud · ${status.model} · key stays server-side`;
+        } else {
+          title.textContent = "AI setup required";
+          detail.textContent = status.reason === "missing_dependencies"
+            ? "Install dependencies to enable AI agents"
+            : "Add GROQ_API_KEY to your local .env";
+        }
+      } catch {
+        title.textContent = "AI agent negotiation";
+        detail.textContent = "Groq Cloud · configure local API key";
+      }
+    }
 
     document.getElementById("sample").addEventListener("click", () => {
       promptField.value = example;
@@ -254,12 +275,20 @@ Hard constraints: security >= 8/10 and cost < $1,000/month.`;
         showAgents(event);
         setStatus(`Negotiation started with ${event.items.length} agent${event.items.length === 1 ? "" : "s"}…`);
       } else if (event.type === "round_started") {
-        activeRound = addRound(event.round, `Round ${event.round} · proposals`);
-        setStatus(`Round ${event.round}: agents are evaluating the options…`);
+        activeRound = addRound(event.round, `Round ${event.round} · AI proposals and debate`);
+        setStatus(`Round ${event.round}: AI agents are negotiating…`);
+      } else if (event.type === "agent_turn") {
+        activeRound = activeRound || addRound(event.round, `Round ${event.round} · AI proposals and debate`);
+        const agentName = event.agent.charAt(0).toUpperCase() + event.agent.slice(1);
+        addLine(activeRound, `${agentName} proposes ${event.preferred_option}: ${event.reasoning}`, `${agentName} proposes ${event.preferred_option}:`);
+        addLine(activeRound, `Challenge: ${event.challenge}`);
+        addLine(activeRound, `Compromise: ${event.compromise}`);
+        setStatus(`${agentName} has submitted its round ${event.round} position…`);
       } else if (event.type === "proposals") {
         activeRound = activeRound || addRound(event.round, `Round ${event.round} · proposals`);
         for (const proposal of event.items) {
-          addLine(activeRound, `${proposal.agent}: proposes ${proposal.option} (${proposal.score.toFixed(1)}/10)`, `${proposal.agent}:`);
+          const value = Number.isFinite(proposal.score) ? ` (${proposal.score.toFixed(1)}/10)` : "";
+          addLine(activeRound, `${proposal.agent}: proposes ${proposal.option}${value}`, `${proposal.agent}:`);
         }
       } else if (event.type === "challenges") {
         const content = addRound(event.round, `Round ${event.round} · challenges`);
@@ -270,7 +299,10 @@ Hard constraints: security >= 8/10 and cost < $1,000/month.`;
         for (const item of event.items) addLine(content, `${item.agent} now favors ${item.option} (${item.score.toFixed(1)}/10)`);
       } else if (event.type === "consensus") {
         const content = addRound(event.round, `Round ${event.round} · consensus`);
-        addLine(content, event.reached ? "Consensus threshold reached." : "No consensus yet — another round may help.");
+        addLine(content, event.reached ? "All agents agree on the same option." : "Agents still disagree — continuing negotiation.");
+      } else if (event.type === "arbitration") {
+        const content = addRound("AI", "Orchestrator breaks the tie");
+        addLine(content, `Selected ${event.option}: ${event.reasoning}`);
       } else if (event.type === "complete") {
         showResult(event);
         setStatus(`Negotiation complete · ${event.rounds} round${event.rounds === 1 ? "" : "s"} · ${event.agents} active agents.`);
@@ -288,6 +320,7 @@ Hard constraints: security >= 8/10 and cost < $1,000/month.`;
       constraint.classList.toggle("bad", event.recommendation === "No valid option");
       const ranking = document.getElementById("ranking");
       ranking.replaceChildren();
+      const maxVotes = Math.max(1, ...event.ranking.map(item => item.votes || 0));
       event.ranking.forEach((item, index) => {
         const row = document.createElement("div");
         row.className = `rank${index === 0 && item.meets_constraints ? " best" : ""}`;
@@ -301,12 +334,13 @@ Hard constraints: security >= 8/10 and cost < $1,000/month.`;
         const track = document.createElement("div");
         track.className = "score-track";
         const fill = document.createElement("i");
-        fill.style.width = `${Math.max(0, Math.min(100, item.score * 10))}%`;
+        const votes = item.votes || 0;
+        fill.style.width = `${Math.max(0, Math.min(100, votes / maxVotes * 100))}%`;
         track.append(fill);
         details.append(name, meta, track);
         const score = document.createElement("div");
         score.className = "score";
-        score.textContent = `${item.score.toFixed(1)}/10`;
+        score.textContent = `${votes} vote${votes === 1 ? "" : "s"}`;
         const valid = document.createElement("div");
         valid.className = `valid${item.meets_constraints ? "" : " invalid"}`;
         valid.textContent = item.meets_constraints ? "✓ Meets limits" : "✕ Fails a hard limit";
@@ -360,6 +394,7 @@ Hard constraints: security >= 8/10 and cost < $1,000/month.`;
     });
 
     promptField.value = example;
+    updateEngineStatus();
   </script>
 </body>
 </html>

@@ -21,8 +21,9 @@ src/
 ├── prompt_analyzer.py     # Parses prompts, extracts context
 ├── agent_spawner.py       # Creates appropriate agents
 ├── orchestrator.py        # Runs negotiation rounds
-├── solver.py              # Generates final recommendations
-├── demo.py                # Runs the pipeline with live progress events
+├── solver.py              # Generates deterministic eval recommendations
+├── ai_negotiator.py       # Runs role-based AI negotiation rounds
+├── demo.py                # Connects the AI pipeline to live progress events
 └── agents/
     ├── base_agent.py      # Base agent class
     ├── cost_agent.py      # Optimizes for cost
@@ -41,22 +42,27 @@ cd agent-negotiation-system
 # Install dependencies
 pip install -r requirements.txt
 
-# Copy environment template
+# Copy environment template and add your Groq Cloud API key
 cp .env.example .env
-# Edit .env with your OpenAI API key (optional, only for LLM mode)
+# Edit .env and replace GROQ_API_KEY with your key
 ```
 
 ## Usage
 
 ### Live Browser Demo
 
-Start the local demo server with Python 3.10 or newer:
+Install the requirements, configure your Groq API key in the local `.env`, then start the server with Python 3.10 or newer:
 
 ```bash
+python -m pip install -r requirements.txt
 python web_app.py
 ```
 
-Open [http://127.0.0.1:8000](http://127.0.0.1:8000). The page streams prompt analysis, dynamically spawned agents, each proposal/challenge/compromise round, and the final constraint-checked ranking. Use **Load cloud example** for the slide scenario. No API key or additional packages are needed.
+Open [http://127.0.0.1:8000](http://127.0.0.1:8000). The page streams prompt analysis, dynamically spawned AI agents, their proposals, challenges, compromises, and final recommendation. Each specialist makes its own request through Groq Cloud's OpenAI-compatible API and considers the other agents' positions in later rounds. If agents tie, an AI orchestrator reviews their arguments. The demo displays agent votes and reasoning instead of assigning rule-based scores.
+
+The browser sends the prompt and parsed options to Groq Cloud for negotiation. The API key stays in the local server's `.env` file and is never sent to the browser. Hard constraints are independently enforced by local code: AI agents can only choose eligible options, and a response that violates the constraints is rejected. No infrastructure is deployed and no external action is taken.
+
+The Python evaluation adapter (`system.py` and `eval_gate.py`) remains deterministic by default so its results stay reproducible. It can still be switched to its existing single-response LLM mode with `USE_LLM=true`; that setting does not control the browser's multi-agent negotiation.
 
 The demo expects comparable options in the prompt, for example:
 
@@ -67,7 +73,7 @@ GCP ($900/mo, security 9/10, performance 8/10)
 Hard constraints: security >= 8 and cost < $1,000/month
 ```
 
-It uses the deterministic evaluation engine so the live presentation is reproducible and visibly runs the actual project pipeline. The UI does not take actions on external systems.
+The live browser demo uses AI agent negotiation; the evaluation adapter remains deterministic for repeatable tests. The UI does not take actions on external systems.
 
 ### Basic Usage
 
@@ -109,9 +115,9 @@ python eval_gate.py --eval
 - Perfect for eval testing and CI pipelines
 - Set `USE_LLM=false` or leave unset
 
-**LLM Mode**
-- Uses GPT-4o-mini for real AI-powered negotiations
-- Requires OpenAI API key
+**LLM Mode (Python adapter)**
+- Uses one LLM response for a recommendation; separate from the browser's multi-agent negotiation
+- This optional mode remains separate and uses its existing OpenAI configuration; it is not needed for the Groq-powered browser demo
 - Set `USE_LLM=true`
 
 ## Eval Set Categories

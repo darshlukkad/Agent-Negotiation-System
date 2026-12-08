@@ -5,6 +5,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
 
+from src.ai_negotiator import ai_configuration_status
 from src.demo import run_demo
 
 
@@ -27,7 +28,8 @@ class DemoHandler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(content)
         elif path == "/api/health":
-            self._send_json(200, {"status": "ok", "engine": "deterministic"})
+            configuration = ai_configuration_status()
+            self._send_json(200, {"status": "ok", "engine": "groq-multi-agent", **configuration})
         else:
             self._send_json(404, {"error": "Not found"})
 
