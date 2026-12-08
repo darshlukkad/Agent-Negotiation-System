@@ -60,7 +60,7 @@ python web_app.py
 
 Open [http://127.0.0.1:8000](http://127.0.0.1:8000). The page streams prompt analysis, dynamically spawned AI agents, their proposals, challenges, compromises, and final recommendation. Each specialist makes its own request through Groq Cloud's OpenAI-compatible API and considers the other agents' positions in later rounds. If agents tie, an AI orchestrator reviews their arguments. The demo displays agent votes and reasoning instead of assigning rule-based scores.
 
-The browser sends the prompt and parsed options to Groq Cloud for negotiation. The API key stays in the local server's `.env` file and is never sent to the browser. Hard constraints are independently enforced by local code: AI agents can only choose eligible options, and a response that violates the constraints is rejected. No infrastructure is deployed and no external action is taken.
+The browser sends the prompt and parsed options to Groq Cloud for negotiation. The API key stays in the local server's `.env` file and is never sent to the browser. The local server accepts negotiation requests only from its localhost origins with a JSON content type. Hard constraints are independently enforced by local code: AI agents can only choose eligible options, and a response that violates the constraints is rejected. No infrastructure is deployed and no external action is taken.
 
 The Python evaluation adapter (`system.py` and `eval_gate.py`) remains deterministic by default so its results stay reproducible. It can still be switched to its existing single-response LLM mode with `USE_LLM=true`; that setting does not control the browser's multi-agent negotiation.
 

@@ -44,6 +44,10 @@ ARBITRATION_SCHEMA = {
     "additionalProperties": False,
 }
 
+MISSING_DEPENDENCIES_MESSAGE = (
+    "AI negotiation dependencies are missing. Run `python3 -m pip install -r requirements.txt`."
+)
+
 
 class AIConfigurationError(ValueError):
     """Raised when AI mode is not configured for the live demo."""
@@ -157,7 +161,7 @@ class AINegotiator:
                         "The result was rejected; please try again."
                     )
 
-                current_round.append(turn)
+                current_round.append({"agent": agent.agent_type, **turn})
                 on_progress({
                     "type": "agent_turn",
                     "round": round_number,
@@ -331,7 +335,10 @@ class AINegotiator:
         schema_name: str,
         response_schema: dict[str, Any],
     ) -> str:
-        from openai import APIError, AuthenticationError, RateLimitError
+        try:
+            from openai import APIError, AuthenticationError, RateLimitError
+        except ImportError as error:
+            raise AIConfigurationError(MISSING_DEPENDENCIES_MESSAGE) from error
 
         if self.client is None:
             self.client = self._create_client()
@@ -470,9 +477,7 @@ class AINegotiator:
             from dotenv import load_dotenv
             from openai import OpenAI
         except ImportError as error:
-            raise AIConfigurationError(
-                "AI negotiation dependencies are missing. Run `python3 -m pip install -r requirements.txt`."
-            ) from error
+            raise AIConfigurationError(MISSING_DEPENDENCIES_MESSAGE) from error
 
         load_dotenv()
         api_key = os.environ.get("GROQ_API_KEY", "").strip()

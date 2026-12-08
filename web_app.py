@@ -38,6 +38,18 @@ class DemoHandler(BaseHTTPRequestHandler):
             self._send_json(404, {"error": "Not found"})
             return
 
+        port = self.server.server_port
+        allowed_origins = {
+            f"http://127.0.0.1:{port}",
+            f"http://localhost:{port}",
+        }
+        if self.headers.get("Origin") not in allowed_origins:
+            self._send_json(403, {"error": "Cross-origin requests are not allowed"})
+            return
+        if self.headers.get_content_type() != "application/json":
+            self._send_json(415, {"error": "Content-Type must be application/json"})
+            return
+
         try:
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
