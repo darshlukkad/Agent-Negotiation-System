@@ -1,7 +1,12 @@
 import json
 import os
+import sys
+import threading
 import unittest
+from http.server import ThreadingHTTPServer
 from types import SimpleNamespace
+from urllib.error import HTTPError
+from urllib.request import Request, urlopen
 from unittest.mock import patch
 
 from src.agent_spawner import AgentSpawner
@@ -13,6 +18,7 @@ from src.ai_negotiator import (
 )
 from src.demo import run_demo
 from src.prompt_analyzer import PromptAnalyzer
+from web_app import DemoHandler
 
 
 class FakeGroqClient:
@@ -122,6 +128,13 @@ class DemoPipelineTests(unittest.TestCase):
         self.assertEqual(result["recommendation"], "Azure")
         self.assertEqual(result["rounds"], 2)
         self.assertEqual(len(second_round_first_agent["previous_round_agent_views"]), 3)
+        self.assertEqual(
+            [
+                turn["agent"]
+                for turn in second_round_first_agent["previous_round_agent_views"]
+            ],
+            ["cost", "security", "performance"],
+        )
         self.assertEqual(len(second_round_second_agent["proposals_already_made_this_round"]), 1)
         self.assertTrue(any(event["type"] == "consensus" and event["reached"] for event in events))
 
@@ -300,12 +313,95 @@ class DemoPipelineTests(unittest.TestCase):
             with self.assertRaisesRegex(AIConfigurationError, "GROQ_API_KEY"):
                 AINegotiator._create_client()
 
+    def test_missing_openai_client_dependency_is_a_configuration_error(self):
+        with patch.dict(sys.modules, {"openai": None}):
+            with self.assertRaisesRegex(AIConfigurationError, "dependencies are missing"):
+                AINegotiator(client=object(), model="test-model")._complete(
+                    "system",
+                    "user",
+                    schema_name="test",
+                    response_schema={},
+                )
+
     def test_unparseable_options_are_reported_instead_of_invented(self):
         context = PromptAnalyzer().analyze("What is the best cloud provider?")
         self.assertEqual(context.options, [])
 
         with self.assertRaisesRegex(ValueError, "couldn't find comparable options"):
             run_demo("What is the best cloud provider?", lambda _: None)
+
+
+class DemoHandlerRequestTests(unittest.TestCase):
+    def setUp(self):
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), DemoHandler)
+        self.thread = threading.Thread(target=self.server.serve_forever, daemon=True)
+        self.thread.start()
+        self.origin = f"http://127.0.0.1:{self.server.server_port}"
+
+    def tearDown(self):
+        self.server.shutdown()
+        self.server.server_close()
+        self.thread.join(timeout=2)
+
+    def _post(self, headers):
+        request = Request(
+            f"{self.origin}/api/negotiate",
+            data=b'{"prompt":"test prompt"}',
+            headers=headers,
+            method="POST",
+        )
+        try:
+            with urlopen(request, timeout=2) as response:
+                return response.status, response.read()
+        except HTTPError as error:
+            try:
+                return error.code, error.read()
+            finally:
+                error.close()
+
+    def test_rejects_cross_origin_negotiation_without_running_pipeline(self):
+        with patch("web_app.run_demo") as run_demo_mock:
+            status, body = self._post({
+                "Origin": "https://attacker.example",
+                "Content-Type": "application/json",
+            })
+
+        self.assertEqual(status, 403)
+        self.assertIn(b"Cross-origin requests", body)
+        run_demo_mock.assert_not_called()
+
+    def test_rejects_missing_origin_and_non_json_content_type(self):
+        with patch("web_app.run_demo") as run_demo_mock:
+            missing_origin_status, _ = self._post({
+                "Content-Type": "application/json",
+            })
+            content_type_status, body = self._post({
+                "Origin": self.origin,
+                "Content-Type": "text/plain",
+            })
+
+        self.assertEqual(missing_origin_status, 403)
+        self.assertEqual(content_type_status, 415)
+        self.assertIn(b"application/json", body)
+        run_demo_mock.assert_not_called()
+
+    def test_accepts_same_origin_json_negotiation(self):
+        def emit_complete(prompt, emit):
+            self.assertEqual(prompt, "test prompt")
+            emit({"type": "complete"})
+
+        with patch(
+            "web_app.run_demo",
+            side_effect=emit_complete,
+        ) as run_demo_mock:
+            status, body = self._post({
+                "Origin": self.origin,
+                "Content-Type": "application/json",
+            })
+
+        self.assertEqual(status, 200)
+        self.assertEqual(json.loads(body), {"type": "complete"})
+        self.assertEqual(run_demo_mock.call_args.args[0], "test prompt")
 
 
 if __name__ == "__main__":
